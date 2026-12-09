@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 /// Face ID через «кружок»: живое превью камеры с круглым оверлеем.
 /// Когда лицо в круге — идёт обратный отсчёт и происходит авто-снимок.
@@ -33,14 +34,17 @@ class _FaceCircleCaptureState extends State<FaceCircleCapture> {
 
   Future<void> _init() async {
     try {
-      final cameras = await availableCameras();
+      final cameras = await availableCameras().timeout(
+        const Duration(seconds: 8),
+      );
+      if (cameras.isEmpty) throw Exception('no cameras');
       final front = cameras.firstWhere(
         (c) => c.lensDirection == CameraLensDirection.front,
         orElse: () => cameras.first,
       );
       final controller =
           CameraController(front, ResolutionPreset.medium, enableAudio: false);
-      await controller.initialize();
+      await controller.initialize().timeout(const Duration(seconds: 12));
       if (!mounted) return;
       setState(() {
         _controller = controller;
@@ -50,9 +54,25 @@ class _FaceCircleCaptureState extends State<FaceCircleCapture> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = 'Не удалось открыть камеру. Разрешите доступ к камере.';
         _initializing = false;
       });
+    }
+  }
+
+  /// Запасной способ: системная камера через image_picker.
+  Future<void> _fallback() async {
+    try {
+      final picker = ImagePicker();
+      final file = await picker.pickImage(
+        source: ImageSource.camera,
+        preferredCameraDevice: CameraDevice.front,
+        imageQuality: 82,
+        maxWidth: 900,
+      );
+      if (file == null) return;
+      widget.onCaptured(await file.readAsBytes());
+    } catch (_) {
+      setState(() => _error = 'Не удалось открыть камеру.');
     }
   }
 
@@ -89,6 +109,23 @@ class _FaceCircleCaptureState extends State<FaceCircleCapture> {
     }
   }
 
+  Widget _fallbackBox(ThemeData theme, String message) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(Icons.no_photography, size: 48, color: theme.colorScheme.primary),
+        const SizedBox(height: 8),
+        Text(message, textAlign: TextAlign.center),
+        const SizedBox(height: 12),
+        FilledButton.icon(
+          onPressed: _fallback,
+          icon: const Icon(Icons.camera_alt),
+          label: const Text('Открыть камеру'),
+        ),
+      ],
+    );
+  }
+
   @override
   void dispose() {
     _countdown?.cancel();
@@ -100,20 +137,17 @@ class _FaceCircleCaptureState extends State<FaceCircleCapture> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     if (_error != null) {
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.no_photography, size: 48, color: theme.colorScheme.error),
-          const SizedBox(height: 8),
-          Text(_error!, textAlign: TextAlign.center),
-        ],
-      );
+      return _fallbackBox(theme, _error!);
     }
-    if (_initializing || _controller == null) {
+    if (_initializing) {
       return const SizedBox(
         height: 250,
         child: Center(child: CircularProgressIndicator()),
       );
+    }
+    if (_controller == null) {
+      return _fallbackBox(theme,
+          'Живое превью недоступно. Откройте камеру, чтобы сделать селфи.');
     }
 
     return Column(
