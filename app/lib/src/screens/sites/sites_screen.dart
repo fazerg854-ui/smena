@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
 
 import '../../state/app_state.dart';
 
-/// Управление объектами: название, координаты точки, радиус геозоны.
+/// Управление объектами: название, точка на карте, радиус геозоны.
 /// Доступно ИТР и руководителю.
 class SitesScreen extends StatefulWidget {
   const SitesScreen({super.key});
@@ -47,75 +49,94 @@ class _SitesScreenState extends State<SitesScreen> {
         TextEditingController(text: site?['address']?.toString() ?? '');
     final radius = TextEditingController(
         text: (site?['radius_m']?.toString()) ?? '200');
-    double? lat = (site?['latitude'] as num?)?.toDouble();
-    double? lng = (site?['longitude'] as num?)?.toDouble();
-    String? locError;
+    LatLng? point = (site?['latitude'] != null && site?['longitude'] != null)
+        ? LatLng((site!['latitude'] as num).toDouble(),
+            (site['longitude'] as num).toDouble())
+        : null;
+    double radiusM = double.tryParse(radius.text) ?? 200;
 
     Future<void> takeCurrent(StateSetter setLocal) async {
       try {
-        var perm = await Geolocator.checkPermission();
-        if (perm == LocationPermission.denied) {
-          perm = await Geolocator.requestPermission();
-        }
-        final pos = await Geolocator.getCurrentPosition(
-          desiredAccuracy: LocationAccuracy.high,
-          timeLimit: const Duration(seconds: 20),
-        );
-        setLocal(() {
-          lat = pos.latitude;
-          lng = pos.longitude;
-          locError = null;
-        });
-      } catch (e) {
-        setLocal(() => locError = 'Не удалось получить позицию: $e');
-      }
+        final pos = await _currentPosition();
+        setLocal(() => point = LatLng(pos.latitude, pos.longitude));
+      } catch (_) {}
     }
 
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) => AlertDialog(
+          insetPadding: const EdgeInsets.all(12),
           title: Text(site == null ? 'Новый объект' : 'Объект'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                    controller: name,
-                    decoration: const InputDecoration(labelText: 'Название')),
-                const SizedBox(height: 8),
-                TextField(
-                    controller: address,
-                    decoration: const InputDecoration(labelText: 'Адрес')),
-                const SizedBox(height: 8),
-                TextField(
-                    controller: radius,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                        labelText: 'Радиус геозоны, м')),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        lat != null && lng != null
-                            ? 'Точка: ${lat!.toStringAsFixed(5)}, '
-                                '${lng!.toStringAsFixed(5)}'
-                            : 'Точка объекта не задана',
-                        style: TextStyle(
-                            color: lat != null ? Colors.green : Colors.orange),
+          content: SizedBox(
+            width: 520,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                      controller: name,
+                      decoration:
+                          const InputDecoration(labelText: 'Название')),
+                  const SizedBox(height: 8),
+                  TextField(
+                      controller: address,
+                      decoration: const InputDecoration(labelText: 'Адрес')),
+                  const SizedBox(height: 12),
+                  Text('Точка объекта: нажмите на карте',
+                      style: Theme.of(ctx).textTheme.bodySmall),
+                  const SizedBox(height: 6),
+                  SizedBox(
+                    height: 260,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: _SiteMap(
+                        point: point,
+                        radiusM: radiusM,
+                        onTap: (p) => setLocal(() => point = p),
                       ),
                     ),
-                    TextButton.icon(
-                      onPressed: () => takeCurrent(setLocal),
-                      icon: const Icon(Icons.my_location, size: 18),
-                      label: const Text('Взять мою'),
-                    ),
-                  ],
-                ),
-                if (locError != null)
-                  Text(locError!, style: const TextStyle(color: Colors.red)),
-              ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          point == null
+                              ? 'Точка не задана'
+                              : '${point!.latitude.toStringAsFixed(5)}, '
+                                  '${point!.longitude.toStringAsFixed(5)}',
+                          style: TextStyle(
+                              color:
+                                  point != null ? Colors.green : Colors.orange),
+                        ),
+                      ),
+                      TextButton.icon(
+                        onPressed: () => takeCurrent(setLocal),
+                        icon: const Icon(Icons.my_location, size: 18),
+                        label: const Text('Взять мою'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      const Text('Радиус, м:'),
+                      Expanded(
+                        child: Slider(
+                          value: radiusM.clamp(20, 1000),
+                          min: 20,
+                          max: 1000,
+                          divisions: 49,
+                          label: '${radiusM.round()} м',
+                          onChanged: (v) => setLocal(() => radiusM = v),
+                        ),
+                      ),
+                      Text('${radiusM.round()} м'),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
           actions: [
@@ -134,9 +155,9 @@ class _SitesScreenState extends State<SitesScreen> {
     final payload = {
       'name': name.text.trim(),
       'address': address.text.trim(),
-      'radius_m': int.tryParse(radius.text) ?? 200,
-      'latitude': lat,
-      'longitude': lng,
+      'radius_m': radiusM.round(),
+      'latitude': point?.latitude,
+      'longitude': point?.longitude,
     };
     try {
       if (site == null) {
@@ -170,8 +191,9 @@ class _SitesScreenState extends State<SitesScreen> {
                       child: Padding(
                       padding: EdgeInsets.all(32),
                       child: Text(
-                          'Объектов нет. Добавьте объект и задайте его точку '
-                          'и радиус — по ним проверяется геозона смены.'),
+                          'Объектов нет. Добавьте объект, поставьте точку на '
+                          'карте и задайте радиус — по ним проверяется геозона '
+                          'смены.'),
                     ))
                   : ListView.builder(
                       padding: const EdgeInsets.all(16),
@@ -202,4 +224,71 @@ class _SitesScreenState extends State<SitesScreen> {
                     ),
     );
   }
+}
+
+/// Карта выбора точки объекта с маркером и кругом радиуса.
+class _SiteMap extends StatelessWidget {
+  const _SiteMap({
+    required this.point,
+    required this.radiusM,
+    required this.onTap,
+  });
+
+  final LatLng? point;
+  final double radiusM;
+  final ValueChanged<LatLng> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final center = point ?? const LatLng(55.751244, 37.618423);
+    return FlutterMap(
+      options: MapOptions(
+        initialCenter: center,
+        initialZoom: point == null ? 10 : 16,
+        onTap: (_, p) => onTap(p),
+      ),
+      children: [
+        TileLayer(
+          urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+          userAgentPackageName: 'ru.stroysmena.app',
+        ),
+        if (point != null) ...[
+          CircleLayer(
+            circles: [
+              CircleMarker(
+                point: point!,
+                radius: radiusM,
+                useRadiusInMeter: true,
+                color: Colors.amber.withValues(alpha: 0.18),
+                borderColor: Colors.amber.shade700,
+                borderStrokeWidth: 2,
+              ),
+            ],
+          ),
+          MarkerLayer(
+            markers: [
+              Marker(
+                point: point!,
+                width: 40,
+                height: 40,
+                child: Icon(Icons.location_on,
+                    color: Colors.red.shade700, size: 40),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+Future<Position> _currentPosition() async {
+  var perm = await Geolocator.checkPermission();
+  if (perm == LocationPermission.denied) {
+    perm = await Geolocator.requestPermission();
+  }
+  return Geolocator.getCurrentPosition(
+    desiredAccuracy: LocationAccuracy.high,
+    timeLimit: const Duration(seconds: 20),
+  );
 }

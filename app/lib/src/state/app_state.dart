@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/profile.dart';
+import '../photo_upload.dart';
 
 class AppState extends ChangeNotifier {
   final SupabaseClient _client;
@@ -93,6 +94,24 @@ class AppState extends ChangeNotifier {
 
   Future<void> signOut() async {
     await _client.auth.signOut();
+  }
+
+  /// Загружает эталонное селфи и сохраняет ссылку в профиле.
+  Future<String?> saveFace(Uint8List bytes) async {
+    final user = _client.auth.currentUser;
+    if (user == null) return 'Не авторизован.';
+    try {
+      final path = '${user.id}/face.jpg';
+      await uploadPhoto(_client.storage, path, bytes, bucket: 'faces');
+      final url = _client.storage.from('faces').getPublicUrl(path);
+      await _client
+          .from('profiles')
+          .update({'face_url': url}).eq('id', user.id);
+      await _refresh();
+      return null;
+    } catch (e) {
+      return 'Не удалось сохранить селфи. Попробуйте ещё раз.';
+    }
   }
 
   SupabaseClient get client => _client;

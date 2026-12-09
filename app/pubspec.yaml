@@ -20,6 +20,9 @@ dependencies:
   storage_client: ^2.8.1
   excel: ^4.0.6
   download: ^1.0.1
+  flutter_map: ^7.0.2
+  latlong2: ^0.9.1
+  camera: ^0.11.0+2
 dev_dependencies:
   flutter_test:
     sdk: flutter

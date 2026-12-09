@@ -37,7 +37,7 @@ jobs:
 
       - name: Сборка web
         working-directory: app
-        run: flutter build web --release --base-href /stroy-smena/
+        run: flutter build web --release --base-href /smena/
 
       # SPA fallback: GitHub Pages отдаёт 404 на прямых заходах по вложенным путям.
       - name: Fallback для SPA

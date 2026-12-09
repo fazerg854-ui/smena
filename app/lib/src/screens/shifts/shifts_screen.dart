@@ -1,10 +1,12 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:provider/provider.dart';
 
 import '../../state/app_state.dart';
 import '../../photo_upload.dart';
+import '../auth/face_circle_capture.dart';
 
 class ShiftsScreen extends StatefulWidget {
   const ShiftsScreen({super.key});
@@ -111,17 +113,28 @@ class _ShiftsScreenState extends State<ShiftsScreen> {
         return;
       }
 
-      // 3. Фото
-      final picker = ImagePicker();
-      final file = await picker.pickImage(
-        source: ImageSource.camera,
-        imageQuality: 80,
-        maxWidth: 1600,
+      // 3. Face ID: живое превью с круговым оверлеем
+      if (!mounted) return;
+      final bytes = await showDialog<Uint8List>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Face ID'),
+          content: SingleChildScrollView(
+            child: FaceCircleCapture(
+              onCaptured: (b) => Navigator.pop(ctx, b),
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Отмена')),
+          ],
+        ),
       );
-      if (file == null) return;
+      if (bytes == null) return;
 
       // 4. Загрузка фото и запись отметки (on_site подтверждён)
-      final bytes = await file.readAsBytes();
       final path = '${user.id}/${DateTime.now().millisecondsSinceEpoch}.jpg';
       await uploadPhoto(client.storage, path, bytes);
       final url = client.storage.from('photos').getPublicUrl(path);

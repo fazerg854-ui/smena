@@ -34,10 +34,10 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     setState(() => _loading = true);
     try {
       final results = await Future.wait([
-        client.from('profiles').select('id, full_name, role').order('full_name'),
+        client.from('profiles').select('id, full_name, role, face_url').order('full_name'),
         client
             .from('shifts')
-            .select('user_id, shift_kind, on_site, distance_m, created_at')
+            .select('user_id, shift_kind, on_site, distance_m, created_at, photo_url')
             .eq('shift_date', _dateStr),
       ]);
       setState(() {
@@ -193,6 +193,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                           final night = map[uid]?['night'];
                           return Card(
                             child: ListTile(
+                              leading: _faceAvatar(p),
                               title: Text(
                                   (p['full_name'] ?? '').toString().isEmpty
                                       ? 'Без имени'
@@ -208,11 +209,118 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                                   _mark('Н', night),
                                 ],
                               ),
+                              onTap: (day == null && night == null)
+                                  ? null
+                                  : () => _showCompare(p, day, night),
                             ),
                           );
                         }),
                     ],
                   ),
+      ),
+    );
+  }
+
+  Widget _faceAvatar(Map<String, dynamic> p) {
+    final url = p['face_url'] as String?;
+    if (url == null || url.isEmpty) {
+      return const CircleAvatar(child: Icon(Icons.help_outline));
+    }
+    return CircleAvatar(
+      backgroundImage: NetworkImage(url),
+      onBackgroundImageError: (_, __) {},
+    );
+  }
+
+  Future<void> _showCompare(
+    Map<String, dynamic> p,
+    Map<String, dynamic>? day,
+    Map<String, dynamic>? night,
+  ) async {
+    final faceUrl = p['face_url'] as String?;
+    final shift = day ?? night;
+    final shiftUrl = shift?['photo_url'] as String?;
+    final shiftLabel = day != null ? 'Дневная смена' : 'Ночная смена';
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        insetPadding: const EdgeInsets.all(16),
+        title: Text((p['full_name'] ?? 'Сотрудник').toString()),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      children: [
+                        const Text('Эталон (регистрация)',
+                            style: TextStyle(fontWeight: FontWeight.bold)),
+                        const SizedBox(height: 8),
+                        _bigPhoto(faceUrl),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      children: [
+                        Text(shiftLabel,
+                            style:
+                                const TextStyle(fontWeight: FontWeight.bold)),
+                        const SizedBox(height: 8),
+                        _bigPhoto(shiftUrl),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'Сверьте лицо на снимке со смены с эталоном.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('Закрыть')),
+        ],
+      ),
+    );
+  }
+
+  Widget _bigPhoto(String? url) {
+    if (url == null || url.isEmpty) {
+      return Container(
+        width: 140,
+        height: 140,
+        decoration: BoxDecoration(
+          color: Colors.black12,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: const Icon(Icons.image_not_supported, size: 40),
+      );
+    }
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: Image.network(
+        url,
+        width: 140,
+        height: 140,
+        fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) => Container(
+          width: 140,
+          height: 140,
+          decoration: BoxDecoration(
+            color: Colors.black12,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: const Icon(Icons.image_not_supported, size: 40),
+        ),
       ),
     );
   }
