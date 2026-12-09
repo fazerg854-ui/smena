@@ -1,0 +1,29 @@
+name: stroy_smena
+description: СтройСмена — единое рабочее приложение для ИТР стройки
+publish_to: "none"
+version: 0.1.0+1
+
+environment:
+  sdk: ">=3.3.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  cupertino_icons: ^1.0.6
+  supabase_flutter: ^2.5.6
+  image_picker: ^1.1.2
+  geolocator: ^12.0.0
+  intl: 0.20.3
+  provider: ^6.1.2
+  storage_client: ^2.8.1
+  excel: ^4.0.6
+  download: ^1.0.1
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true

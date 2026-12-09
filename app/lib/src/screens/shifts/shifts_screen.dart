@@ -1,0 +1,266 @@
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:provider/provider.dart';
+
+import '../../state/app_state.dart';
+import '../../photo_upload.dart';
+
+class ShiftsScreen extends StatefulWidget {
+  const ShiftsScreen({super.key});
+
+  @override
+  State<ShiftsScreen> createState() => _ShiftsScreenState();
+}
+
+class _ShiftsScreenState extends State<ShiftsScreen> {
+  bool _busy = false;
+  String? _message;
+  bool _messageOk = false;
+  List<Map<String, dynamic>> _shifts = [];
+  List<Map<String, dynamic>> _sites = [];
+  Map<String, dynamic>? _site;
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final client = context.read<AppState>().client;
+    try {
+      final results = await Future.wait([
+        client
+            .from('shifts')
+            .select('id, photo_url, shift_date, created_at, on_site, distance_m, '
+                'profiles(full_name)')
+            .order('created_at', ascending: false)
+            .limit(50),
+        client.from('sites').select().order('name'),
+      ]);
+      setState(() {
+        _shifts = List<Map<String, dynamic>>.from(results[0]);
+        _sites = List<Map<String, dynamic>>.from(results[1]);
+        if (_site == null && _sites.isNotEmpty) _site = _sites.first;
+      });
+    } catch (e) {
+      setState(() {
+        _message = 'Не удалось загрузить данные: $e';
+        _messageOk = false;
+      });
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<Position> _getPosition() async {
+    final service = await Geolocator.isLocationServiceEnabled();
+    if (!service) {
+      throw Exception('Включите геолокацию на телефоне');
+    }
+    var perm = await Geolocator.checkPermission();
+    if (perm == LocationPermission.denied) {
+      perm = await Geolocator.requestPermission();
+    }
+    if (perm == LocationPermission.denied ||
+        perm == LocationPermission.deniedForever) {
+      throw Exception('Нет доступа к геолокации. Разрешите его в настройках');
+    }
+    return Geolocator.getCurrentPosition(
+      desiredAccuracy: LocationAccuracy.high,
+      timeLimit: const Duration(seconds: 20),
+    );
+  }
+
+  Future<void> _checkIn() async {
+    setState(() {
+      _busy = true;
+      _message = null;
+    });
+    final client = context.read<AppState>().client;
+    final user = client.auth.currentUser;
+    try {
+      if (user == null) throw Exception('Не авторизован');
+      final site = _site;
+      if (site == null) {
+        throw Exception('Сначала выберите объект (объекты создаёт ИТР)');
+      }
+      final siteLat = (site['latitude'] as num?)?.toDouble();
+      final siteLng = (site['longitude'] as num?)?.toDouble();
+      final radius = (site['radius_m'] as num?)?.toDouble() ?? 200;
+      if (siteLat == null || siteLng == null) {
+        throw Exception(
+            'У объекта не заданы координаты. Попросите ИТР указать точку на карте');
+      }
+
+      // 1. Определяем позицию
+      final pos = await _getPosition();
+      final distance = Geolocator.distanceBetween(
+          pos.latitude, pos.longitude, siteLat, siteLng);
+
+      // 2. Проверяем геозону ДО фото
+      if (distance > radius) {
+        setState(() {
+          _message = 'Вы вне объекта: ${distance.round()} м от точки '
+              '(разрешено ${radius.round()} м). '
+              'Подойдите на объект и повторите.';
+          _messageOk = false;
+        });
+        return;
+      }
+
+      // 3. Фото
+      final picker = ImagePicker();
+      final file = await picker.pickImage(
+        source: ImageSource.camera,
+        imageQuality: 80,
+        maxWidth: 1600,
+      );
+      if (file == null) return;
+
+      // 4. Загрузка фото и запись отметки (on_site подтверждён)
+      final bytes = await file.readAsBytes();
+      final path = '${user.id}/${DateTime.now().millisecondsSinceEpoch}.jpg';
+      await uploadPhoto(client.storage, path, bytes);
+      final url = client.storage.from('photos').getPublicUrl(path);
+
+      await client.from('shifts').insert({
+        'user_id': user.id,
+        'site_id': site['id'],
+        'photo_url': url,
+        'latitude': pos.latitude,
+        'longitude': pos.longitude,
+        'distance_m': distance,
+        'on_site': true,
+      });
+
+      setState(() {
+        _message = 'Выход на смену подтверждён. Вы на объекте '
+            '(${distance.round()} м от точки).';
+        _messageOk = true;
+      });
+      await _load();
+    } catch (e) {
+      setState(() {
+        _message = 'Ошибка: $e';
+        _messageOk = false;
+      });
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: RefreshIndicator(
+        onRefresh: _load,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text('Отметка выхода на смену',
+                        style: TextStyle(
+                            fontSize: 16, fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 8),
+                    const Text(
+                        'Фото засчитывается только на территории объекта. '
+                        'Геолокация проверяется автоматически.'),
+                    const SizedBox(height: 12),
+                    if (_sites.isEmpty)
+                      const Text('Объектов нет. Их создаёт ИТР.',
+                          style: TextStyle(color: Colors.orange))
+                    else
+                      DropdownButtonFormField<Map<String, dynamic>>(
+                        initialValue: _site,
+                        decoration:
+                            const InputDecoration(labelText: 'Объект'),
+                        items: _sites
+                            .map((s) => DropdownMenuItem(
+                                value: s,
+                                child: Text(s['name'].toString())))
+                            .toList(),
+                        onChanged: (v) => setState(() => _site = v),
+                      ),
+                    const SizedBox(height: 16),
+                    FilledButton.icon(
+                      onPressed: _busy || _site == null ? null : _checkIn,
+                      icon: _busy
+                          ? const SizedBox(
+                              height: 18,
+                              width: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Icon(Icons.location_on),                      label: const Text('Я на объекте — сделать фото'),
+                    ),
+                    if (_message != null) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        _message!,
+                        style: TextStyle(
+                          color: _messageOk
+                              ? Colors.green.shade700
+                              : Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            const Text('Последние отметки',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            if (_loading)
+              const Padding(
+                padding: EdgeInsets.all(32),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (_shifts.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(24),
+                child: Center(child: Text('Пока нет отметок')),
+              )
+            else
+              ..._shifts.map((s) {
+                final profile = s['profiles'] as Map<String, dynamic>?;
+                final name = (profile?['full_name'] ?? '') as String;
+                final date = (s['shift_date'] ?? '') as String;
+                final onSite = s['on_site'] == true;
+                final dist = (s['distance_m'] as num?)?.round();
+                return Card(
+                  child: ListTile(
+                    leading: ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: Image.network(
+                        s['photo_url'] as String,
+                        width: 56,
+                        height: 56,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) =>
+                            const Icon(Icons.image_not_supported, size: 40),
+                      ),
+                    ),
+                    title: Text(name.isEmpty ? 'Сотрудник' : name),
+                    subtitle: Text('Смена: $date'
+                        '${dist != null ? ' · $dist м от объекта' : ''}'),
+                    trailing: Icon(
+                      onSite ? Icons.verified : Icons.error_outline,
+                      color: onSite ? Colors.green : Colors.orange,
+                    ),
+                  ),
+                );
+              }),
+          ],
+        ),
+      ),
+    );
+  }
+}
