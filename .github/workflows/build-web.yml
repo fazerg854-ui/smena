@@ -1,7 +1,9 @@
 name: Build web
 
-# Собирает веб-версию Flutter и публикует её на GitHub Pages
-# (Settings → Pages → Source: GitHub Actions).
+# Собирает веб-версию Flutter и загружает её как артефакт (папку build/web).
+# Публикация на Pages на бесплатном плане с приватным репозиторием недоступна,
+# поэтому готовую папку скачивают из артефакта и размещают на любом хостинге
+# (Netlify, Cloudflare Pages, Vercel, свой сервер).
 on:
   push:
     branches: [main]
@@ -9,12 +11,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
-
-concurrency:
-  group: pages
-  cancel-in-progress: true
 
 jobs:
   build:
@@ -45,28 +41,11 @@ jobs:
         working-directory: app
         run: |
           flutter build web --release \
-            --base-href "/${{ github.event.repository.name }}/" \
             --dart-define=SUPABASE_URL="$SUPABASE_URL" \
             --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
 
-      - name: Подготовить артефакт
+      - name: Загрузить артефакт
         uses: actions/upload-artifact@v4
         with:
           name: web
           path: app/build/web
-
-      - name: Загрузить на Pages
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: app/build/web
-
-  deploy:
-    needs: build
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: Публикация
-        id: deployment
-        uses: actions/deploy-pages@v4
