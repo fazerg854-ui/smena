@@ -1,0 +1,72 @@
+name: Build web
+
+# Собирает веб-версию Flutter и публикует её на GitHub Pages
+# (Settings → Pages → Source: GitHub Actions).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.50.2"
+          channel: stable
+          cache: true
+
+      - name: Параметры Supabase
+        run: |
+          echo "SUPABASE_URL=${{ vars.SUPABASE_URL }}" >> "$GITHUB_ENV"
+          echo "SUPABASE_ANON_KEY=${{ vars.SUPABASE_ANON_KEY }}" >> "$GITHUB_ENV"
+
+      - name: Зависимости
+        working-directory: app
+        run: flutter pub get
+
+      - name: Проверка кода
+        working-directory: app
+        run: flutter analyze lib || true
+
+      - name: Сборка web
+        working-directory: app
+        run: |
+          flutter build web --release \
+            --base-href "/${{ github.event.repository.name }}/" \
+            --dart-define=SUPABASE_URL="$SUPABASE_URL" \
+            --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
+
+      - name: Подготовить артефакт
+        uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: app/build/web
+
+      - name: Загрузить на Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: app/build/web
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Публикация
+        id: deployment
+        uses: actions/deploy-pages@v4
