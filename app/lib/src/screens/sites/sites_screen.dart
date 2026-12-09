@@ -48,12 +48,12 @@ class _SitesScreenState extends State<SitesScreen> {
     final address =
         TextEditingController(text: site?['address']?.toString() ?? '');
     final radius = TextEditingController(
-        text: (site?['radius_m']?.toString()) ?? '200');
+        text: (site?['radius_m']?.toString()) ?? '300');
     LatLng? point = (site?['latitude'] != null && site?['longitude'] != null)
         ? LatLng((site!['latitude'] as num).toDouble(),
             (site['longitude'] as num).toDouble())
         : null;
-    double radiusM = double.tryParse(radius.text) ?? 200;
+    double radiusM = double.tryParse(radius.text) ?? 300;
 
     Future<void> takeCurrent(StateSetter setLocal) async {
       try {
@@ -124,10 +124,10 @@ class _SitesScreenState extends State<SitesScreen> {
                       const Text('Радиус, м:'),
                       Expanded(
                         child: Slider(
-                          value: radiusM.clamp(20, 1000),
-                          min: 20,
+                          value: radiusM.clamp(50, 1000),
+                          min: 50,
                           max: 1000,
-                          divisions: 49,
+                          divisions: 19,
                           label: '${radiusM.round()} м',
                           onChanged: (v) => setLocal(() => radiusM = v),
                         ),

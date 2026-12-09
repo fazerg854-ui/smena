@@ -102,12 +102,17 @@ class _ShiftsScreenState extends State<ShiftsScreen> {
       final distance = Geolocator.distanceBetween(
           pos.latitude, pos.longitude, siteLat, siteLng);
 
+      // Учитываем погрешность GPS: если расстояние чуть больше радиуса,
+      // но в пределах точности определения — пропускаем.
+      final accuracy = pos.accuracy;
+      final effective = radius + accuracy;
+
       // 2. Проверяем геозону ДО фото
-      if (distance > radius) {
+      if (distance > effective) {
         setState(() {
           _message = 'Вы вне объекта: ${distance.round()} м от точки '
-              '(разрешено ${radius.round()} м). '
-              'Подойдите на объект и повторите.';
+              '(разрешено ${radius.round()} м, точность GPS ±${accuracy.round()} м). '
+              'Подойдите ближе к точке объекта и повторите.';
           _messageOk = false;
         });
         return;
@@ -202,6 +207,16 @@ class _ShiftsScreenState extends State<ShiftsScreen> {
                             .toList(),
                         onChanged: (v) => setState(() => _site = v),
                       ),
+                    if (_site != null && _site!['latitude'] != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        'Точка объекта: '
+                        '${(_site!['latitude'] as num).toStringAsFixed(5)}, '
+                        '${(_site!['longitude'] as num).toStringAsFixed(5)}'
+                        ' · радиус ${_site!['radius_m'] ?? 200} м',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ],
                     const SizedBox(height: 16),
                     FilledButton.icon(
                       onPressed: _busy || _site == null ? null : _checkIn,
