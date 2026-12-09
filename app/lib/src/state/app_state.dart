@@ -45,9 +45,9 @@ class AppState extends ChangeNotifier {
       );
       return null;
     } on AuthException catch (e) {
-      return e.message;
+      return _humanizeAuthError(e.message);
     } catch (e) {
-      return e.toString();
+      return _humanizeNetworkError(e);
     }
   }
 
@@ -60,10 +60,35 @@ class AppState extends ChangeNotifier {
       );
       return null;
     } on AuthException catch (e) {
-      return e.message;
+      return _humanizeAuthError(e.message);
     } catch (e) {
-      return e.toString();
+      return _humanizeNetworkError(e);
     }
+  }
+
+  static String _humanizeAuthError(String message) {
+    final m = message.toLowerCase();
+    if (m.contains('invalid login credentials')) {
+      return 'Неверный email или пароль.';
+    }
+    if (m.contains('email not confirmed')) {
+      return 'Подтвердите email — проверьте почту.';
+    }
+    if (m.contains('user already registered')) {
+      return 'Этот email уже зарегистрирован. Попробуйте войти.';
+    }
+    if (m.contains('password should be at least')) {
+      return 'Пароль слишком короткий (минимум 6 символов).';
+    }
+    if (m.contains('rate limit') || m.contains('too many requests')) {
+      return 'Слишком много попыток. Подождите минуту и повторите.';
+    }
+    return 'Не удалось выполнить вход. Попробуйте ещё раз.';
+  }
+
+  static String _humanizeNetworkError(Object e) {
+    return 'Сервер недоступен. Проверьте подключение к интернету. '
+        'Если это повторяется, возможно, приложение не настроено.';
   }
 
   Future<void> signOut() async {
