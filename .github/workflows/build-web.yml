@@ -1,9 +1,6 @@
-name: Build web
+name: Build & deploy web
 
-# Собирает веб-версию Flutter и загружает её как артефакт (папку build/web).
-# Публикация на Pages на бесплатном плане с приватным репозиторием недоступна,
-# поэтому готовую папку скачивают из артефакта и размещают на любом хостинге
-# (Netlify, Cloudflare Pages, Vercel, свой сервер).
+# Собирает веб-версию Flutter и публикует её на GitHub Pages.
 on:
   push:
     branches: [main]
@@ -11,6 +8,12 @@ on:
 
 permissions:
   contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -34,10 +37,24 @@ jobs:
 
       - name: Сборка web
         working-directory: app
-        run: flutter build web --release
+        run: flutter build web --release --base-href /stroy-smena/
 
-      - name: Загрузить артефакт
-        uses: actions/upload-artifact@v4
+      # SPA fallback: GitHub Pages отдаёт 404 на прямых заходах по вложенным путям.
+      - name: Fallback для SPA
+        run: cp app/build/web/index.html app/build/web/404.html
+
+      - name: Загрузить артефакт Pages
+        uses: actions/upload-pages-artifact@v3
         with:
-          name: web
           path: app/build/web
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Публикация на GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
