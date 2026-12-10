@@ -115,4 +115,7 @@ class AppState extends ChangeNotifier {
   }
 
   SupabaseClient get client => _client;
+
+  /// Повторно загружает профиль текущего пользователя.
+  Future<void> reloadProfile() => _refresh();
 }

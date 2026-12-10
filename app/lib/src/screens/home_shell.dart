@@ -9,6 +9,7 @@ import 'attendance/attendance_screen.dart';
 import 'shifts/shifts_screen.dart';
 import 'reports/reports_screen.dart';
 import 'profile/profile_screen.dart';
+import 'team/team_screen.dart';
 import 'auth/face_circle_capture.dart';
 
 class HomeShell extends StatefulWidget {
@@ -32,18 +33,21 @@ class _HomeShellState extends State<HomeShell> {
     }
 
     final role = profile?.role ?? UserRole.employee;
-    final isManager = role == UserRole.manager || role == UserRole.engineer;
+    final isManager = role.isStaff;
+    final isDirector = role == UserRole.director;
 
     final pages = <Widget>[
       const ShiftsScreen(),
       const ReportsScreen(),
       if (isManager) const AttendanceScreen(),
+      if (isDirector) const TeamScreen(),
       const ProfileScreen(),
     ];
     final titles = <String>[
       'Смена',
       'Отчёты',
       if (isManager) 'Кто на объекте',
+      if (isDirector) 'Команда',
       'Профиль',
     ];
     final index = _index.clamp(0, pages.length - 1);
@@ -77,6 +81,11 @@ class _HomeShellState extends State<HomeShell> {
                 icon: Icon(Icons.groups_outlined),
                 selectedIcon: Icon(Icons.groups),
                 label: 'Явка'),
+          if (isDirector)
+            const NavigationDestination(
+                icon: Icon(Icons.badge_outlined),
+                selectedIcon: Icon(Icons.badge),
+                label: 'Команда'),
           const NavigationDestination(
               icon: Icon(Icons.person_outline),
               selectedIcon: Icon(Icons.person),

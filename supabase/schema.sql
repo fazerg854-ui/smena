@@ -10,9 +10,10 @@ create extension if not exists "uuid-ossp";
 -- Тип роли
 -- ---------------------------------------------------------------------
 do $$ begin
-  create type user_role as enum ('employee', 'engineer', 'manager');
+  create type user_role as enum ('employee', 'engineer', 'manager', 'director');
 exception when duplicate_object then null;
 end $$;
+alter type user_role add value if not exists 'director';
 
 -- ---------------------------------------------------------------------
 -- Профили пользователей (привязаны к auth.users)
@@ -132,6 +133,19 @@ alter table site_reports        enable row level security;
 -- Профили: читать все (для списков/отчётов), менять только свой
 create policy "profiles_read"  on profiles for select using (true);
 create policy "profiles_self"  on profiles for update using (auth.uid() = id);
+
+-- Директор может менять роль любых профилей
+create policy "profiles_director_update" on profiles for update to authenticated
+  using (exists (select 1 from profiles p where p.id = auth.uid() and p.role = 'director'))
+  with check (exists (select 1 from profiles p where p.id = auth.uid() and p.role = 'director'));
+
+-- Удаление отметок: ИТР/директор — любые, сотрудник — только свои
+create policy "shifts_delete" on shifts for delete to authenticated
+  using (
+    user_id = auth.uid()
+    or exists (select 1 from profiles p where p.id = auth.uid()
+               and p.role in ('engineer', 'director', 'manager'))
+  );
 
 -- Объекты, склад, отчёты — доступны всем авторизованным (пилот)
 create policy "sites_all"     on sites              for all using (auth.role() = 'authenticated');
