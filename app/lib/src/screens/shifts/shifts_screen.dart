@@ -26,11 +26,36 @@ class _ShiftsScreenState extends State<ShiftsScreen> {
   List<Map<String, dynamic>> _sites = [];
   Map<String, dynamic>? _site;
   bool _loading = true;
+  String? _faceStatus;
 
   @override
   void initState() {
     super.initState();
     _load();
+    _checkFace();
+  }
+
+  Future<void> _checkFace() async {
+    final prof = context.read<AppState>().profile;
+    if (prof?.faceUrl == null || prof!.faceUrl!.isEmpty) {
+      setState(() => _faceStatus = 'эталон не задан');
+      return;
+    }
+    try {
+      final etalon = await _downloadBytes(prof.faceUrl!);
+      if (etalon == null) {
+        setState(() => _faceStatus = 'эталон не скачался');
+        return;
+      }
+      final res = await compareFaces(etalon, etalon);
+      setState(() => _faceStatus = res == null
+          ? 'сверка недоступна на устройстве'
+          : res.ok
+              ? 'готово'
+              : 'ошибка: ${res.error}');
+    } catch (e) {
+      setState(() => _faceStatus = 'ошибка: $e');
+    }
   }
 
   Future<void> _load() async {
@@ -169,38 +194,60 @@ class _ShiftsScreenState extends State<ShiftsScreen> {
       if (bytes == null) return;
 
       // 3.5 Сверка лица с эталоном (MediaPipe, бесплатно, на устройстве).
+      // FAIL-CLOSED: если сверить не удалось — отметку НЕ пропускаем.
       final faceUrl = context.read<AppState>().profile?.faceUrl;
-      if (faceUrl != null && faceUrl.isNotEmpty) {
+      if (faceUrl == null || faceUrl.isEmpty) {
         setState(() {
-          _message = 'Проверяем лицо…';
-          _messageOk = true;
+          _message = 'Не задан эталон лица. Зарегистрируйте Face ID '
+              'в профиле и повторите отметку.';
+          _messageOk = false;
+          _busy = false;
         });
-        final etalon = await _downloadBytes(faceUrl);
-        if (etalon != null) {
-          final res = await compareFaces(etalon, bytes);
-          if (res != null) {
-            if (!res.ok) {
-              setState(() {
-                _message = res.error == 'no_face'
-                    ? 'Не удалось распознать лицо на снимке. '
-                        'Сфотографируйтесь анфас при хорошем свете.'
-                    : 'Не удалось сравнить лицо. Попробуйте ещё раз.';
-                _messageOk = false;
-                _busy = false;
-              });
-              return;
-            }
-            if (!res.isSamePerson) {
-              setState(() {
-                _message = 'Лицо не совпадает с эталоном регистрации. '
-                    'Сфотографируйтесь лично — чужое фото не принимается.';
-                _messageOk = false;
-                _busy = false;
-              });
-              return;
-            }
-          }
-        }
+        return;
+      }
+      setState(() {
+        _message = 'Проверяем лицо…';
+        _messageOk = true;
+      });
+      final etalon = await _downloadBytes(faceUrl);
+      if (etalon == null) {
+        setState(() {
+          _message = 'Не удалось получить эталон лица для сверки. '
+              'Проверьте интернет и повторите.';
+          _messageOk = false;
+          _busy = false;
+        });
+        return;
+      }
+      final res = await compareFaces(etalon, bytes);
+      if (res == null) {
+        setState(() {
+          _message = 'Сверка лица недоступна на этом устройстве. '
+              'Отметка не принимается.';
+          _messageOk = false;
+          _busy = false;
+        });
+        return;
+      }
+      if (!res.ok) {
+        setState(() {
+          _message = res.error == 'no_face'
+              ? 'Не удалось распознать лицо на снимке. '
+                  'Сфотографируйтесь анфас при хорошем свете.'
+              : 'Не удалось сравнить лицо. Попробуйте ещё раз.';
+          _messageOk = false;
+          _busy = false;
+        });
+        return;
+      }
+      if (!res.isSamePerson) {
+        setState(() {
+          _message = 'Лицо не совпадает с эталоном регистрации. '
+              'Сфотографируйтесь лично — чужое фото не принимается.';
+          _messageOk = false;
+          _busy = false;
+        });
+        return;
       }
 
       // 4. Загрузка фото и запись отметки. Проверку радиуса и дубля
@@ -241,7 +288,8 @@ class _ShiftsScreenState extends State<ShiftsScreen> {
 
       setState(() {
         _message = 'Выход на смену подтверждён. Вы на объекте '
-            '(${distance.round()} м от точки).';
+            '(${distance.round()} м от точки, совпадение лица '
+            '${((1 - (res.distance ?? 0) / 0.06) * 100).clamp(0, 100).toStringAsFixed(0)}%).';
         _messageOk = true;
       });
       await _load();
@@ -347,6 +395,18 @@ class _ShiftsScreenState extends State<ShiftsScreen> {
                               child: CircularProgressIndicator(strokeWidth: 2))
                           : const Icon(Icons.location_on),                      label: const Text('Я на объекте — сделать фото'),
                     ),
+                    if (_faceStatus != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        'Face ID: $_faceStatus',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: _faceStatus == 'готово'
+                              ? Colors.green.shade700
+                              : Colors.orange.shade800,
+                        ),
+                      ),
+                    ],
                     if (_message != null) ...[
                       const SizedBox(height: 12),
                       Text(
