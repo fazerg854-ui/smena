@@ -32,11 +32,19 @@ class _ShiftsScreenState extends State<ShiftsScreen> {
   void initState() {
     super.initState();
     _load();
-    _checkFace();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkFace());
   }
 
   Future<void> _checkFace() async {
-    final prof = context.read<AppState>().profile;
+    // Профиль грузится асинхронно после входа — дождёмся, пока появится.
+    var prof = context.read<AppState>().profile;
+    var tries = 0;
+    while ((prof?.faceUrl == null || prof!.faceUrl!.isEmpty) && tries < 30) {
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      if (!mounted) return;
+      prof = context.read<AppState>().profile;
+      tries++;
+    }
     if (prof?.faceUrl == null || prof!.faceUrl!.isEmpty) {
       setState(() => _faceStatus = 'эталон не задан');
       return;
