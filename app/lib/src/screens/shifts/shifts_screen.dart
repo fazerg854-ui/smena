@@ -255,6 +255,41 @@ class _ShiftsScreenState extends State<ShiftsScreen> {
     }
   }
 
+  Future<void> _deleteShift(Map<String, dynamic> s) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Удалить отметку?'),
+        content: const Text(
+            'Отметка будет удалена безвозвратно. После удаления эту смену '
+            'можно будет отметить заново.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Отмена')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Удалить')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final client = context.read<AppState>().client;
+    try {
+      await client.from('shifts').delete().eq('id', s['id']);
+      setState(() {
+        _shifts.removeWhere((e) => e['id'] == s['id']);
+        _message = 'Отметка удалена.';
+        _messageOk = true;
+      });
+    } catch (e) {
+      setState(() {
+        _message = 'Не удалось удалить: $e';
+        _messageOk = false;
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -364,9 +399,19 @@ class _ShiftsScreenState extends State<ShiftsScreen> {
                     title: Text(name.isEmpty ? 'Сотрудник' : name),
                     subtitle: Text('Смена: $date'
                         '${dist != null ? ' · $dist м от объекта' : ''}'),
-                    trailing: Icon(
-                      onSite ? Icons.verified : Icons.error_outline,
-                      color: onSite ? Colors.green : Colors.orange,
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          onSite ? Icons.verified : Icons.error_outline,
+                          color: onSite ? Colors.green : Colors.orange,
+                        ),
+                        IconButton(
+                          tooltip: 'Удалить отметку',
+                          icon: const Icon(Icons.delete_outline),
+                          onPressed: () => _deleteShift(s),
+                        ),
+                      ],
                     ),
                   ),
                 );
