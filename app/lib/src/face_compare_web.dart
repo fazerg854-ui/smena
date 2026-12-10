@@ -27,11 +27,13 @@ Future<FaceCompareResult> compareFacesImpl(
     final ok = map?['ok'] == true;
     final match = map?['match'] == true;
     final dist = (map?['distance'] as num?)?.toDouble();
+    final pct = (map?['percent'] as num?)?.toDouble();
     final err = map?['error'] as String?;
     return FaceCompareResult(
       ok: ok,
       match: match,
       distance: dist,
+      percent: pct,
       error: err,
     );
   } catch (e) {

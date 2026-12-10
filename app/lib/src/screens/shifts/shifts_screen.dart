@@ -73,7 +73,7 @@ class _ShiftsScreenState extends State<ShiftsScreen> {
         client
             .from('shifts')
             .select('id, photo_url, shift_date, created_at, on_site, distance_m, '
-                'profiles(full_name)')
+                'face_match, profiles(full_name)')
             .order('created_at', ascending: false)
             .limit(50),
         client.from('sites').select().order('name'),
@@ -249,9 +249,10 @@ class _ShiftsScreenState extends State<ShiftsScreen> {
         return;
       }
       if (!res.isSamePerson) {
+        final pct = res.percent?.round() ?? 0;
         setState(() {
-          _message = 'Лицо не совпадает с эталоном регистрации. '
-              'Сфотографируйтесь лично — чужое фото не принимается.';
+          _message = 'Лицо не совпадает с эталоном: совпадение $pct% '
+              '(нужно не меньше 20%). Сфотографируйтесь лично.';
           _messageOk = false;
           _busy = false;
         });
@@ -271,6 +272,7 @@ class _ShiftsScreenState extends State<ShiftsScreen> {
           'photo_url': url,
           'latitude': pos.latitude,
           'longitude': pos.longitude,
+          'face_match': res.percent?.round(),
         });
       } on PostgrestException catch (pe) {
         final m = pe.message.toLowerCase();
@@ -297,7 +299,7 @@ class _ShiftsScreenState extends State<ShiftsScreen> {
       setState(() {
         _message = 'Выход на смену подтверждён. Вы на объекте '
             '(${distance.round()} м от точки, совпадение лица '
-            '${((1 - (res.distance ?? 0) / 0.06) * 100).clamp(0, 100).toStringAsFixed(0)}%).';
+            '${res.percent?.round() ?? 0}%).';
         _messageOk = true;
       });
       await _load();
@@ -449,8 +451,9 @@ class _ShiftsScreenState extends State<ShiftsScreen> {
                 final profile = s['profiles'] as Map<String, dynamic>?;
                 final name = (profile?['full_name'] ?? '') as String;
                 final date = (s['shift_date'] ?? '') as String;
-                final onSite = s['on_site'] == true;
                 final dist = (s['distance_m'] as num?)?.round();
+                final match = (s['face_match'] as num?)?.round();
+                final faceOk = match != null && match >= 20;
                 return Card(
                   child: ListTile(
                     leading: ClipRRect(
@@ -466,13 +469,14 @@ class _ShiftsScreenState extends State<ShiftsScreen> {
                     ),
                     title: Text(name.isEmpty ? 'Сотрудник' : name),
                     subtitle: Text('Смена: $date'
-                        '${dist != null ? ' · $dist м от объекта' : ''}'),
+                        '${dist != null ? ' · $dist м от объекта' : ''}'
+                        '${match != null ? ' · лицо $match%' : ''}'),
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(
-                          onSite ? Icons.verified : Icons.error_outline,
-                          color: onSite ? Colors.green : Colors.orange,
+                          faceOk ? Icons.check_circle : Icons.cancel,
+                          color: faceOk ? Colors.green : Colors.red,
                         ),
                         IconButton(
                           tooltip: 'Удалить отметку',

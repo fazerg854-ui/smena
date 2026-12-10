@@ -102,6 +102,8 @@ function distance(a, b) {
 }
 
 // window.faceCompare(etalonDataUrl, shotDataUrl[, threshold])
+// Возвращает { ok, distance, match, percent, threshold }.
+// percent — «процент совпадения лица» 0..100. Порог совпадения по умолчанию 20%.
 window.faceCompare = async function (etalonDataUrl, shotDataUrl, threshold) {
   const THRESH = (typeof threshold === 'number') ? threshold : 0.06;
   try {
@@ -117,8 +119,10 @@ window.faceCompare = async function (etalonDataUrl, shotDataUrl, threshold) {
     const da = descriptorFromLandmarks(ra.faceLandmarks[0]);
     const db = descriptorFromLandmarks(rb.faceLandmarks[0]);
     const dist = distance(da, db);
-    const match = dist < THRESH;
-    return { ok: true, distance: dist, match, threshold: THRESH };
+    // Процент совпадения: distance=0 -> 100%, distance>=THRESH -> 0%.
+    const percent = Math.max(0, Math.min(100, (1 - dist / THRESH) * 100));
+    const match = percent >= 20;
+    return { ok: true, distance: dist, match, percent, threshold: THRESH };
   } catch (e) {
     return { ok: false, error: String(e) };
   }

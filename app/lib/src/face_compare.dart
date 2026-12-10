@@ -13,12 +13,14 @@ class FaceCompareResult {
     required this.ok,
     this.match = false,
     this.distance,
+    this.percent,
     this.error,
   });
 
   final bool ok;
   final bool match;
   final double? distance;
+  final double? percent;
   final String? error;
 
   bool get isSamePerson => ok && match;
