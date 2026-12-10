@@ -31,11 +31,7 @@ class AppState extends ChangeNotifier {
           .select()
           .eq('id', user.id)
           .maybeSingle();
-      // ignore: avoid_print
-      print('REFRESH profile row=$row');
       _profile = row == null ? null : Profile.fromMap(row);
-      // ignore: avoid_print
-      print('REFRESH faceUrl=${_profile?.faceUrl}');
     } catch (_) {
       _profile = null;
     }
