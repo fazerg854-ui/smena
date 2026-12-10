@@ -414,6 +414,10 @@ class _ShiftsScreenState extends State<ShiftsScreen> {
                               : Colors.orange.shade800,
                         ),
                       ),
+                      Text(
+                        'url: ${context.read<AppState>().profile?.faceUrl ?? "null"}',
+                        style: const TextStyle(fontSize: 9),
+                      ),
                     ],
                     if (_message != null) ...[
                       const SizedBox(height: 12),
