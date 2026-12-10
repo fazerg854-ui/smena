@@ -2,10 +2,13 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../state/app_state.dart';
 import '../../photo_upload.dart';
+import '../../face_compare.dart';
 import '../auth/face_circle_capture.dart';
 
 class ShiftsScreen extends StatefulWidget {
@@ -76,6 +79,14 @@ class _ShiftsScreenState extends State<ShiftsScreen> {
     );
   }
 
+  Future<Uint8List?> _downloadBytes(String url) async {
+    try {
+      final resp = await http.get(Uri.parse(url));
+      if (resp.statusCode == 200) return resp.bodyBytes;
+    } catch (_) {}
+    return null;
+  }
+
   Future<void> _checkIn() async {
     setState(() {
       _busy = true;
@@ -89,6 +100,24 @@ class _ShiftsScreenState extends State<ShiftsScreen> {
       if (site == null) {
         throw Exception('Сначала выберите объект (объекты создаёт ИТР)');
       }
+
+      // Нельзя отметиться второй раз в ту же смену.
+      final today = DateTime.now().toIso8601String().substring(0, 10);
+      final existing = await client
+          .from('shifts')
+          .select('id')
+          .eq('user_id', user.id)
+          .eq('shift_date', today)
+          .limit(1);
+      if ((existing as List).isNotEmpty) {
+        setState(() {
+          _message = 'Вы уже отметились сегодня. Повторная отметка невозможна.';
+          _messageOk = false;
+          _busy = false;
+        });
+        return;
+      }
+
       final siteLat = (site['latitude'] as num?)?.toDouble();
       final siteLng = (site['longitude'] as num?)?.toDouble();
       final radius = (site['radius_m'] as num?)?.toDouble() ?? 200;
@@ -139,20 +168,76 @@ class _ShiftsScreenState extends State<ShiftsScreen> {
       );
       if (bytes == null) return;
 
-      // 4. Загрузка фото и запись отметки (on_site подтверждён)
+      // 3.5 Сверка лица с эталоном (MediaPipe, бесплатно, на устройстве).
+      final faceUrl = context.read<AppState>().profile?.faceUrl;
+      if (faceUrl != null && faceUrl.isNotEmpty) {
+        setState(() {
+          _message = 'Проверяем лицо…';
+          _messageOk = true;
+        });
+        final etalon = await _downloadBytes(faceUrl);
+        if (etalon != null) {
+          final res = await compareFaces(etalon, bytes);
+          if (res != null) {
+            if (!res.ok) {
+              setState(() {
+                _message = res.error == 'no_face'
+                    ? 'Не удалось распознать лицо на снимке. '
+                        'Сфотографируйтесь анфас при хорошем свете.'
+                    : 'Не удалось сравнить лицо. Попробуйте ещё раз.';
+                _messageOk = false;
+                _busy = false;
+              });
+              return;
+            }
+            if (!res.isSamePerson) {
+              setState(() {
+                _message = 'Лицо не совпадает с эталоном регистрации. '
+                    'Сфотографируйтесь лично — чужое фото не принимается.';
+                _messageOk = false;
+                _busy = false;
+              });
+              return;
+            }
+          }
+        }
+      }
+
+      // 4. Загрузка фото и запись отметки. Проверку радиуса и дубля
+      // делает база (триггер + уникальный индекс) — обойти нельзя.
       final path = '${user.id}/${DateTime.now().millisecondsSinceEpoch}.jpg';
       await uploadPhoto(client.storage, path, bytes);
       final url = client.storage.from('photos').getPublicUrl(path);
 
-      await client.from('shifts').insert({
-        'user_id': user.id,
-        'site_id': site['id'],
-        'photo_url': url,
-        'latitude': pos.latitude,
-        'longitude': pos.longitude,
-        'distance_m': distance,
-        'on_site': true,
-      });
+      try {
+        await client.from('shifts').insert({
+          'user_id': user.id,
+          'site_id': site['id'],
+          'photo_url': url,
+          'latitude': pos.latitude,
+          'longitude': pos.longitude,
+        });
+      } on PostgrestException catch (pe) {
+        final m = pe.message.toLowerCase();
+        if (pe.code == '23505' || m.contains('duplicate') ||
+            m.contains('uniq')) {
+          setState(() {
+            _message = 'Вы уже отметились в эту смену сегодня. '
+                'Повторная отметка невозможна.';
+            _messageOk = false;
+          });
+          return;
+        }
+        if (m.contains('вне объекта') || m.contains('геозон') ||
+            m.contains('вне зоны')) {
+          setState(() {
+            _message = pe.message;
+            _messageOk = false;
+          });
+          return;
+        }
+        rethrow;
+      }
 
       setState(() {
         _message = 'Выход на смену подтверждён. Вы на объекте '
